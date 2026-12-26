@@ -1,0 +1,35 @@
+SEVORA VOICE 1.0  /  THIRD-PARTY COMPONENTS
+
+The application ships with separate components. Their original licenses and credits apply. There is no endorsement by the original authors. See source/RESEARCH.md for the implementation and measurements.
+
+MeanVC 2 • Guobin Ma, Yuxuan Xia, Yuepeng Jiang, Dake Guo, Hanke Xie, Jingbin Hu, Yanbo Wang, Lei Xie and Pengcheng Zhu (ASLP@NPU and collaborators).
+Paper https://arxiv.org/abs/2606.09050
+Original project https://github.com/ASLP-lab/MeanVC2
+Weights https://huggingface.co/ASLP-lab/MeanVC2 • Apache-2.0
+ONNX conversion by Moonbox https://huggingface.co/moonbox-dev/MeanVC2-ONNX/tree/efb0d9bcca3c96511e7a120d2f0f10d73d479610/int8
+See MeanVC2-NOTICE.txt and Apache-2.0.txt. The upstream notice describes the entire model distribution. This package contains the Fast-U2++ content graph, two DiT models and Vocos. The separate reference encoder and upstream pipeline are not included.
+Changes in this distribution on December 19, 2026
+• The two nearly identical content graphs are stored once with a 7-byte delta. Both original SHA-256 hashes are checked at load time.
+• Constant DequantizeLinear nodes with zero-valued zero points in the DiTs and vocoder were expressed as Cast and Mul to permit ONNX Runtime to fold them on session creation. No retraining. See source/optimize.py.
+• Original NumPy streaming host with independent block scheduling, bounded caches and output smoothing. Model interface and feature extraction informed by Moonbox and ASLP-lab. WeNet https://github.com/wenet-e2e/wenet (Apache-2.0). Vocos https://github.com/gemelo-ai/vocos (MIT, Vocos-LICENSE.txt).
+
+Synthetic voice sources and build-time components
+The three presets use synthetic Mandarin references generated from original phrases, not recordings taken from users. Kokoro-82M-v1.1-zh by hexgrad (Apache-2.0, https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh). Build-time generation via k2-fsa/sherpa-onnx (Apache-2.0) with kokoro-multi-lang-v1_1. The four generated voices are zf_004, zf_006, zf_018, and zm_013. No TTS model is required at runtime.
+The offline reference encoder used to calculate the three 256-value vectors is the Moonbox ONNX adaptation of WavLM-Large + ECAPA-TDNN from Microsoft UniSpeech. See MeanVC2-NOTICE.txt, LICENSE.CC-BY-SA-3.0.txt and LICENSE.MIT-WavLM.txt. The encoder weights are not bundled.
+
+Windows audio
+VB-CABLE is by VB-Audio Software. Origin https://www.vb-cable.com/ and https://vb-audio.com/Cable/
+VB-CABLE is a donationware, all participations are welcome. https://vb-audio.com/Services/licensing.htm
+VB-CABLE/VBCABLE_Driver_Pack46.zip is the unmodified, optional vendor archive. No silent installation. The application does not change system defaults.
+SHA-256 bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90
+
+Windows runtime and UI
+Python 3.12.10 from python.org • PSF, runtime/LICENSE.txt.
+Qt 6.8.3, PySide6 Essentials 6.8.3 and Shiboken 6.8.3, Copyright The Qt Company Ltd. and contributors. Used under LGPL version 3. See LGPL-3.0.txt and GPL-3.0.txt. The unmodified libraries are linked dynamically, replaceable by the user, with their corresponding source available at
+https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+https://download.qt.io/archive/qtforpython/pyside6/PySide6-6.8.3-src/
+https://code.qt.io/cgit/pyside/pyside-setup.git/tree/?h=v6.8.3
+No restriction on modifying or replacing these components or debugging such modifications is imposed by this program. A subset of the modules from the original Windows wheels is included. Qt library binaries, platform plug-ins, and Shiboken can be exchanged under runtime/Lib/site-packages. The Microsoft runtime files are from the original Windows distributions.
+
+ONNX Runtime 1.24.4, Microsoft (MIT). See runtime/Lib/site-packages/onnxruntime/LICENSE and ThirdPartyNotices.txt.
+NumPy, OpenBLAS, Python sounddevice, CFFI, packaging, pycparser, protobuf, SymPy, mpmath and flatbuffers retain their license texts in the corresponding package or .dist-info directories under runtime/Lib/site-packages. PortAudio terms are included in PortAudio.txt.
