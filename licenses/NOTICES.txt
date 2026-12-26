@@ -1,4 +1,4 @@
-SEVORA VOICE 1.0  /  THIRD-PARTY COMPONENTS
+SEVORA VOICE 2.0  /  THIRD-PARTY COMPONENTS
 
 The application ships with separate components. Their original licenses and credits apply. There is no endorsement by the original authors. See source/RESEARCH.md for the implementation and measurements.
 
@@ -7,7 +7,7 @@ Paper https://arxiv.org/abs/2606.09050
 Original project https://github.com/ASLP-lab/MeanVC2
 Weights https://huggingface.co/ASLP-lab/MeanVC2 • Apache-2.0
 ONNX conversion by Moonbox https://huggingface.co/moonbox-dev/MeanVC2-ONNX/tree/efb0d9bcca3c96511e7a120d2f0f10d73d479610/int8
-See MeanVC2-NOTICE.txt and Apache-2.0.txt. The upstream notice describes the entire model distribution. This package contains the Fast-U2++ content graph, two DiT models and Vocos. The separate reference encoder and upstream pipeline are not included.
+See MeanVC2-NOTICE.txt and Apache-2.0.txt. The upstream notice describes the entire model distribution. This package contains the Fast-U2++ content graph, two DiT models and Vocos. The reference encoder is included. The upstream pipeline is omitted.
 Changes in this distribution on December 19, 2026
 • The two nearly identical content graphs are stored once with a 7-byte delta. Both original SHA-256 hashes are checked at load time.
 • Constant DequantizeLinear nodes with zero-valued zero points in the DiTs and vocoder were expressed as Cast and Mul to permit ONNX Runtime to fold them on session creation. No retraining. See source/optimize.py.
@@ -15,7 +15,9 @@ Changes in this distribution on December 19, 2026
 
 Synthetic voice sources and build-time components
 The three presets use synthetic Mandarin references generated from original phrases, not recordings taken from users. Kokoro-82M-v1.1-zh by hexgrad (Apache-2.0, https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh). Build-time generation via k2-fsa/sherpa-onnx (Apache-2.0) with kokoro-multi-lang-v1_1. The four generated voices are zf_004, zf_006, zf_018, and zm_013. No TTS model is required at runtime.
-The offline reference encoder used to calculate the three 256-value vectors is the Moonbox ONNX adaptation of WavLM-Large + ECAPA-TDNN from Microsoft UniSpeech. See MeanVC2-NOTICE.txt, LICENSE.CC-BY-SA-3.0.txt and LICENSE.MIT-WavLM.txt. The encoder weights are not bundled.
+The offline reference encoder used to calculate the three 256-value vectors is the Moonbox ONNX adaptation of WavLM-Large + ECAPA-TDNN from Microsoft UniSpeech. See MeanVC2-NOTICE.txt, LICENSE.CC-BY-SA-3.0.txt and LICENSE.MIT-WavLM.txt. The original speaker.onnx is bundled unchanged for local enrollment.
+
+SoundFile 0.14.0 and libsndfile are provided in runtime/Lib/site-packages. See soundfile-0.14.0.dist-info/LICENSE and _soundfile_data/COPYING. Source: https://github.com/libsndfile/libsndfile and https://github.com/bastibe/python-soundfile.
 
 Windows audio
 VB-CABLE is by VB-Audio Software. Origin https://www.vb-cable.com/ and https://vb-audio.com/Cable/

@@ -169,7 +169,7 @@ class EnginePool:
     """Used by a single worker at a time. A stopped session never retains signal state."""
     def __init__(self):
         self.engine=None
-        self.voices=[read_voice(n) for n in range(3)]
+        self.voices={n:read_voice(n) for n in range(3)}
     def prepare(self,quality,speaker,fast=False):
         if self.engine is None or self.engine.quality!=quality or self.engine.fast!=fast:
             self.engine=None
@@ -231,7 +231,19 @@ class Run(threading.Thread):
         try:
             with thread_audio():
                 if self.plan.action=='demo':
-                    self.play(read_clip(ROOT/'samples'/('sample%d.wav'%self.options.voice)))
+                    key=self.options.voice
+                    if key<3:
+                        self.play(read_clip(ROOT/'samples'/('sample%d.wav'%key)))
+                    else:
+                        self.state.phase='生成示例'
+                        e=self.pool.prepare(False,key)
+                        x=read_clip(ROOT/'samples'/'source.wav')
+                        x=np.pad(x,(0,(-len(x))%e.samples+3*e.samples))
+                        parts=[]
+                        for b in x.reshape(-1,e.samples):
+                            if self.state.stopped.is_set():return
+                            parts.append(e.process(b,self.pool.voices[key]))
+                        self.play(np.concatenate(parts))
                 else:
                     self.capture_and_convert()
         except Exception as e:

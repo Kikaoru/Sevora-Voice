@@ -206,7 +206,11 @@ class Display(QWidget):
         dot=('#aab9d8' if self.phase=='等待开始' else '#ffa994' if self.phase=='已静音' else '#7be6ce')
         p.setPen(Qt.NoPen);p.setBrush(C(dot));p.drawEllipse(QPointF(29,cy-36),3.5,3.5)
         caption(p,41,cy-48,120,24,self.phase,13,dot)
-        caption(p,24,cy-22,156,44,NAMES[self.voice]+'女声',27,'#f4f6ff',600)
+        title=getattr(self,'custom_name','') or NAMES[self.voice]+'女声'
+        size=26 if len(title)<6 else 20
+        p.setFont(font(size,600))
+        title=p.fontMetrics().elidedText(title,Qt.ElideRight,138)
+        caption(p,24,cy-22,142,44,title,size,'#f4f6ff',600)
         caption(p,26,cy+24,145,24,self.info,12,'#aabbd7')
         for j,vol in enumerate([self.mic,self.out]):
             x=w-214;y=cy-43+49*j

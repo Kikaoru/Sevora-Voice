@@ -1,5 +1,7 @@
 """Sevora Voice desktop interface."""
-import os, json, time
+import os, json, time, threading
+from timbres import Bank, extract
+from PySide6.QtWidgets import QFileDialog,QInputDialog,QLineEdit,QProgressBar
 from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QSize, QUrl, QStandardPaths
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
@@ -88,7 +90,7 @@ class Mixer(QWidget):
     def __init__(self,devices=None,config=None):
         super().__init__()
         self.setObjectName('main')
-        self.setWindowTitle('Sevora Voice  ·  实时变声器')
+        self.setWindowTitle('Sevora Voice 2.0  ·  实时变声器')
         self.setWindowIcon(icon('mark',size=64))
         self.pool=EnginePool()
         self.job=None
@@ -97,6 +99,8 @@ class Mixer(QWidget):
         self.demo_devices=devices
         self.config=config or Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))/'preferences.json'
         self.cached=read_options(self.config)
+        self.bank=Bank(self.config.parent)
+        self.importing=False
         self.ctl=[]
         self.setup()
         self.load_devices(False)
@@ -112,7 +116,7 @@ class Mixer(QWidget):
     def setup(self):
         self.setStyleSheet(STYLE)
         self.setMinimumSize(770,510)
-        self.resize(936,min(735,max(510,self.screen().availableGeometry().height()-76)))
+        self.resize(936,min(782,max(510,self.screen().availableGeometry().height()-76)))
         main=QVBoxLayout(self);main.setContentsMargins(0,0,0,0);main.setSpacing(0)
         area=QScrollArea()
         area.setFrameShape(QFrame.NoFrame);area.setWidgetResizable(True)
@@ -165,8 +169,12 @@ class Mixer(QWidget):
         self.devicehint.setMinimumHeight(34)
         dl.addWidget(self.devicehint)
         h=row()
-        h.addWidget(label('女声音色',17,'#f3f6ff',600))
+        h.addWidget(label('音色库',17,'#f3f6ff',600))
         h.addStretch(1)
+        self.addvoice=button('＋ 导入音色','mode',None,30)
+        self.addvoice.clicked.connect(self.import_dialog)
+        self.ctl.append(self.addvoice)
+        h.addWidget(self.addvoice)
         self.reset=button('恢复默认','small',None,29);self.reset.clicked.connect(self.defaults)
         h.addWidget(self.reset)
         vl.addLayout(h);vl.addSpacing(12)
@@ -177,8 +185,24 @@ class Mixer(QWidget):
             self.voice.addButton(b,i);voices.addWidget(b,1)
         num=self.cached.get('voice',0)
         self.voice.button(num if type(num) is int and 0<=num<=2 else 0).setChecked(True)
-        self.voice.idClicked.connect(self.changed)
+        self.voice.idClicked.connect(self.preset_click)
         vl.addLayout(voices)
+        vl.addSpacing(9)
+        h=row(5)
+        self.custom=Select()
+        self.custom.setAccessibleName('自定义音色')
+        self.custom.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        self.custom.currentIndexChanged.connect(self.custom_change)
+        h.addWidget(self.custom,1)
+        self.editname=button('改名','small',height=30)
+        self.removevoice=button('删除','small',height=30)
+        self.editname.clicked.connect(self.rename_voice)
+        self.removevoice.clicked.connect(self.delete_voice)
+        for b in (self.editname,self.removevoice):
+            h.addWidget(b)
+            self.ctl.append(b)
+        vl.addLayout(h)
+        self.reload_bank(num if type(num)==int else 0)
         vl.addSpacing(13);vl.addStretch(1)
         self.mode=QButtonGroup(self)
         h=row(5);h.addWidget(label('转换模式',13));h.addStretch(1)
@@ -214,7 +238,7 @@ class Mixer(QWidget):
         self.tip=label('',13,'#a7badb');self.tip.setWordWrap(True)
         footer.addWidget(self.tip)
         h=row(10)
-        self.demo=button(' 听示例','','play',47);self.demo.setToolTip('播放用均衡模式转换的当前音色样本，不打开麦克风。')
+        self.demo=button(' 听示例','','play',47);self.demo.setToolTip('用均衡模式试听当前音色的转换结果，不打开麦克风。')
         self.test=button(' 试说 5 秒','','mic',47);self.test.setToolTip('只向耳机回放，试听结束后释放音频，不写入文件。')
         self.mute=button(' 静音','mute','mute',47);self.mute.setCheckable(True)
         self.mute.setToolTip('窗口内按 Ctrl+M 可以切换静音。')
@@ -227,6 +251,110 @@ class Mixer(QWidget):
         self.primary.clicked.connect(self.primary_click)
         h.addWidget(self.demo);h.addWidget(self.test);h.addStretch(1);h.addWidget(self.mute);h.addWidget(self.primary)
         footer.addLayout(h);main.addLayout(footer)
+    def reload_bank(self,key):
+        try: voices=self.bank.load()
+        except Exception as exc:
+            QMessageBox.warning(self,'音色库无法读取',str(exc))
+            voices={}
+        self.pool.voices={i:self.pool.voices[i] for i in range(3)}
+        self.custom.blockSignals(True)
+        self.custom.clear()
+        self.custom.addItem('选择自定义音色' if voices else '可导入 WAV / MP3',0)
+        for idx,(name,vector) in voices.items():
+            self.pool.voices[idx]=vector
+            self.custom.addItem(name,idx)
+        self.custom.setCurrentIndex(max(0,self.custom.findData(key)))
+        self.custom.blockSignals(False)
+        self.custom_change()
+    def preset_click(self,idx):
+        self.custom.blockSignals(True)
+        self.custom.setCurrentIndex(0)
+        self.custom.blockSignals(False)
+        self.custom_change()
+    def custom_change(self,*_):
+        active=self.custom.currentIndex()>0
+        if active:
+            self.voice.setExclusive(False)
+            for b in self.voice.buttons():b.setChecked(False)
+            self.voice.setExclusive(True)
+        elif self.voice.checkedId()<0:
+            self.voice.button(0).setChecked(True)
+        self.custom.setToolTip(self.custom.currentText())
+        self.editname.setEnabled(active and not self.job)
+        self.removevoice.setEnabled(active and not self.job)
+        self.changed()
+    def selected(self):
+        return self.custom.currentData() or max(0,self.voice.checkedId())
+    def ask_name(self,default,idx=None):
+        box=QInputDialog(self)
+        box.setWindowTitle('导入音色' if idx is None else '修改音色名称')
+        box.setLabelText(('请使用本人或获授权的单人独白，建议 10–20 秒。<br>仅保存音色特征，不复制录音。<br><br>' if idx is None else '')+'音色名称')
+        box.setTextValue(default[:32])
+        box.findChild(QLineEdit).setMaxLength(32)
+        box.setStyleSheet('QLineEdit{background:#1d2a46;color:white;padding:9px;border:1px solid #5671a1;border-radius:6px}')
+        box.setOkButtonText('提取并保存' if idx is None else '保存')
+        box.setCancelButtonText('取消')
+        box.resize(400,180)
+        while box.exec()==QDialog.Accepted:
+            name=' '.join(box.textValue().split())
+            if name and name not in NAMES and not any(self.custom.itemText(i).casefold()==name.casefold() and self.custom.itemData(i)!=idx for i in range(self.custom.count())):
+                return name
+            QMessageBox.warning(self,'请修改名称','请输入未使用的音色名称。')
+    def import_dialog(self):
+        if self.job or self.importing:return
+        file,_=QFileDialog.getOpenFileName(self,'选择女声参考录音','','音频文件 (*.wav *.mp3 *.WAV *.MP3)')
+        if not file:return
+        name=self.ask_name(Path(file).stem)
+        if name:self.enroll(file,name)
+    def enroll(self,path,name):
+        if self.job or self.importing:return
+        self.importing=True
+        self.setEnabled(False)
+        self.tip.setText('正在本机提取音色，请稍候…')
+        self.hero.phase='提取音色中'
+        self.hero.update()
+        result=[]
+        def work():
+            try:result.append(self.bank.save(name,extract(path)))
+            except Exception as e:result.append(str(e)[:450])
+        worker=threading.Thread(target=work,daemon=True)
+        worker.start()
+        def finish():
+            if worker.is_alive():
+                QTimer.singleShot(100,finish)
+                return
+            self.importing=False
+            self.setEnabled(True)
+            self.hero.clear()
+            if result and isinstance(result[0],int):
+                self.reload_bank(result[0])
+                self.save()
+                self.tip.setText('音色已保存。点「听示例」试听转换，或点「试说 5 秒」听自己的效果。')
+            else:
+                self.changed()
+                QMessageBox.warning(self,'未导入音色',result[0] if result else '提取失败，请更换录音。')
+            if self.closing:self.close()
+        QTimer.singleShot(100,finish)
+    def rename_voice(self):
+        k=self.selected()
+        if k<3 or self.job:return
+        name=self.ask_name(self.custom.currentText(),k)
+        if name:
+            try:self.bank.save(name,idx=k)
+            except Exception as exc:
+                QMessageBox.warning(self,'无法修改名称',str(exc))
+                return
+            self.reload_bank(k)
+    def delete_voice(self):
+        k=self.selected()
+        if k<3 or self.job:return
+        if QMessageBox.question(self,'删除音色','从本机音色库删除所选音色？原录音会保留。',QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)!=QMessageBox.Yes:return
+        try:self.bank.delete(k)
+        except Exception as exc:
+            QMessageBox.warning(self,'无法删除音色',str(exc))
+            return
+        self.reload_bank(0)
+        self.save()
     def guide(self):
         dialog=QDialog(self)
         dialog.setWindowTitle('连接指南  ·  Sevora Voice')
@@ -236,7 +364,7 @@ class Mixer(QWidget):
         t=QTextBrowser()
         t.setOpenExternalLinks(True)
         t.setHtml("""<style>p{margin-top:6px;margin-bottom:13px;line-height:140%;color:#c6d4ed}b{color:#eff4ff}a{color:#9acaff}</style>
-        <b>自己试听</b><p>选真实麦克风和耳机，点「试说 5 秒」。看到「请说话」再开口，回放前会关闭麦克风。试听无需安装虚拟声卡。</p>
+        <b>自定义音色</b><p>停止变声后点「导入音色」，选择有权使用的 WAV 或 MP3 录音，命名并保存。开始变声后，可随时从下拉框切换，或点击预设返回内置音色。</p><b>自己试听</b><p>选真实麦克风和耳机，点「试说 5 秒」。看到「请说话」再开口，回放前会关闭麦克风。试听无需安装虚拟声卡。</p>
         <b>首次接入 QQ、Discord、OBS 或游戏</b>
         <p>如果电脑没有虚拟声卡，点下方「打开驱动文件夹」。将里面的 ZIP 完整解压，右键 VBCABLE_Setup_x64.exe，以管理员身份运行，安装后重启电脑。已有 VB-CABLE 可跳过。</p>
         <p>① 麦克风输入选实体麦克风。<br>② 变声输出选 <b>CABLE Input</b>，点「开始变声」。<br>③ 聊天软件的麦克风选 <b>CABLE Output</b>，扬声器选耳机。关闭软件里其他原声输入，避免双声。</p>
@@ -274,7 +402,7 @@ class Mixer(QWidget):
         self.listen.setChecked(False)
         self.changed()
     def save(self):
-        data=dict(voice=self.voice.checkedId(),mode=self.mode.checkedId(),extra=self.stable.isChecked())
+        data=dict(voice=self.selected(),mode=self.mode.checkedId(),extra=self.stable.isChecked())
         for i,b in enumerate(self.boxes):
             if b.currentData():data['d'+str(i)]=b.currentData().key
         data.update({'s'+str(i):s.value() for i,s in enumerate(self.sliders)})
@@ -286,17 +414,20 @@ class Mixer(QWidget):
         except OSError:pass
     def defaults(self):
         for s,setting in zip(self.sliders,self.defs):s.setValue(setting[0])
+        self.custom.setCurrentIndex(0)
         self.voice.button(0).setChecked(True)
         if not self.job:
             self.stable.setChecked(False);self.mode.button(0).setChecked(True)
         self.changed()
     def opts(self):
         gain,bright,gate = (s.value() for s in self.sliders)
-        return Options(voice=self.voice.checkedId(),gain=gain,gate=gate,bright=bright)
+        return Options(voice=self.selected(),gain=gain,gate=gate,bright=bright)
     def changed(self,*args):
         if self.first:return
-        v=self.voice.checkedId()
-        self.hero.voice=v;self.hero.update()
+        v=self.selected()
+        self.hero.custom_name=self.custom.currentText() if v>=3 else ''
+        self.hero.voice=v if v<3 else 0
+        self.hero.update()
         for i,(s,t) in enumerate(zip(self.sliders,self.values)):
             n=s.value()
             t.setText((f'{n:+d}' if n>0 else str(n))+(' dB' if i!=1 else ''))
@@ -335,7 +466,7 @@ class Mixer(QWidget):
         self.save()
         self.job=Run(plan,self.opts(),self.pool)
         for ctl in self.ctl:ctl.setEnabled(False)
-        for ctl in self.voice.buttons()+self.sliders+[self.reset]:ctl.setEnabled(action=='live')
+        for ctl in self.voice.buttons()+self.sliders+[self.reset,self.custom]:ctl.setEnabled(action=='live')
         self.test.setEnabled(False);self.demo.setEnabled(False);self.mute.setEnabled(action=='live')
         self.primary.setEnabled(True)
         self.primary.setText(' 停止变声' if action=='live' else ' 结束试听')
@@ -354,8 +485,9 @@ class Mixer(QWidget):
         s=self.job.state
         if s.finish and not self.job.is_alive():
             self.job=None
-            for c in self.ctl+self.voice.buttons()+self.sliders+[self.reset]:c.setEnabled(True)
+            for c in self.ctl+self.voice.buttons()+self.sliders+[self.reset,self.custom]:c.setEnabled(True)
             self.hero.clear();self.mute.setChecked(False)
+            self.custom_change()
             self.primary.setText(' 开始变声');rename(self.primary,'start')
             self.changed()
             if self.closing:self.close()
@@ -378,6 +510,8 @@ class Mixer(QWidget):
             else:text+='    ·    Ctrl+M 静音，Esc 停止'
         self.tip.setText(text)
     def closeEvent(self,event):
+        if self.importing:
+            self.closing=True;event.ignore();return
         if self.job:
             self.closing=True;self.stop();event.ignore()
         else:

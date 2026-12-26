@@ -24,6 +24,10 @@ if __name__=='__main__' and sys.stderr is None:
     sys.stderr=open(os.devnull,'w')
 
 def check():
+    from timbres import check_model
+    check_model()
+    import soundfile as sf
+    assert "MP3" in sf.available_formats()
     import platform
     import sounddevice as sd
     import numpy as np
