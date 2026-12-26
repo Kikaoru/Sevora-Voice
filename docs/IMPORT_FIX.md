@@ -1,0 +1,3 @@
+# Import dependency fix
+
+The packaged v2.0 Windows runtime omitted `typing_extensions`, a required dependency of SoundFile 0.14.0. Importing WAV or MP3 consequently raised `ModuleNotFoundError: No module named 'typing_extensions'`. The separate Windows patch supplied the 4.16.0 module and distribution metadata. For this source-only repository, the fix is represented by an explicit dependency pin. Future packaged runtimes must include the dependency and its original license. The isolated decoder test reproduced the missing dependency and read both formats successfully after repair; simulated voice enrollment, persistence and switching tests also passed. Real Windows microphone hardware was not verified.
